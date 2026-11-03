@@ -180,8 +180,10 @@ export class PromiseQueue {
 			this.metrics.emit('queueLength', this.queue.length);
 		}
 	}
-	public add<T>(fn: () => T | PromiseLike<T>): Promise<T> {
-		return new Promise<T>((resolve, reject) => {
+	public add<T>(fn: () => T | PromiseLike<T>): Promise<Awaited<T>>;
+	public add<T>(fn: () => T): Promise<Awaited<T>>;
+	public add<T>(fn: () => T | PromiseLike<T>): Promise<Awaited<T>> {
+		return new Promise<Awaited<T>>((resolve, reject) => {
 			this.metrics.emit('arrival');
 			const arrivalTime = process.hrtime();
 
@@ -239,9 +241,14 @@ export class PromiseQueue {
 	}
 }
 
+export interface KeyedPromiseQueueAdd {
+	<T>(key: string, fn: () => T | PromiseLike<T>): Promise<Awaited<T>>;
+	<T>(key: string, fn: () => T): Promise<Awaited<T>>;
+}
+
 export const createKeyedPromiseQueue = (
 	...args: ConstructorParameters<typeof PromiseQueue>
-) => {
+): KeyedPromiseQueueAdd => {
 	// Each queue is dropped once nothing is outstanding for its key, so that the
 	// map does not grow with every distinct key. `pending` counts every call made
 	// on the queue and a call only settles once its function has finished or
@@ -251,7 +258,7 @@ export const createKeyedPromiseQueue = (
 	// the caller's promise has settled.)
 	const queues = new Map<string, { queue: PromiseQueue; pending: number }>();
 
-	return async <T>(key: string, fn: () => T | PromiseLike<T>): Promise<T> => {
+	return async <T>(key: string, fn: () => T | PromiseLike<T>) => {
 		let entry = queues.get(key);
 		if (entry == null) {
 			entry = { queue: new PromiseQueue(...args), pending: 0 };

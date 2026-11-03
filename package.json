@@ -42,7 +42,7 @@
   },
   "lint-staged": {
     "*.ts": [
-      "balena-lint --fix"
+      "balena-lint --fix -t tsconfig.test.json"
     ]
   },
   "versionist": {
