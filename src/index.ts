@@ -66,7 +66,7 @@ export class PromiseQueue {
 	private inFlight = 0;
 	private concurrency: number;
 	private maxSize: number;
-	private maxAgeSeconds = 0;
+	private maxAge = 0;
 	private expiryTimer?: ReturnType<typeof setInterval>;
 	private order: 'fifo' | 'lifo';
 	public readonly metrics = new EventEmitter<PromiseQueueMetricsEvents>();
@@ -104,7 +104,7 @@ export class PromiseQueue {
 		this.next = order === 'lifo' ? 'pop' : 'shift';
 
 		if (maxAge > 0 && maxAge < Infinity) {
-			this.maxAgeSeconds = Math.ceil(maxAge / 1000);
+			this.maxAge = maxAge;
 		}
 	}
 	/**
@@ -112,7 +112,7 @@ export class PromiseQueue {
 	 * queue keeps neither the process alive nor itself from being collected
 	 */
 	private startExpiryTimer() {
-		if (this.maxAgeSeconds === 0 || this.expiryTimer != null) {
+		if (this.maxAge === 0 || this.expiryTimer != null) {
 			return;
 		}
 		this.expiryTimer = setInterval(() => {
@@ -130,11 +130,14 @@ export class PromiseQueue {
 			this.stopExpiryTimer();
 			return;
 		}
-		let [timeoutSeconds] = process.hrtime();
-		timeoutSeconds -= this.maxAgeSeconds;
+		const now = process.hrtime();
 
+		// Expiry is checked once per second, so a function is never rejected
+		// before it has waited `maxAge` ms, and at most ~1s after that.
 		let firstValid = this.queue.findIndex(
-			({ arrivalTime }) => arrivalTime[0] > timeoutSeconds,
+			({ arrivalTime }) =>
+				(now[0] - arrivalTime[0]) * 1000 + (now[1] - arrivalTime[1]) / 1e6 <
+				this.maxAge,
 		);
 
 		if (firstValid === 0) {
