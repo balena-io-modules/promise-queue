@@ -1,4 +1,32 @@
 - commits:
+    - subject: Compare maxAge against full-precision elapsed time
+      hash: 93150d38eb95928b5563fdf864de3ce813686d9b
+      body: >
+        The expiry check only compared the whole-seconds element of
+
+        process.hrtime(), so a queued function was rejected once the integer
+
+        second difference reached ceil(maxAge / 1000). Its real wait could be
+
+        anywhere between (that - 1) and (that + 1) seconds, e.g. with a maxAge
+        of
+
+        1000 a function could be rejected with a TimeoutError after ~1ms.
+
+
+        Compare the elapsed time in ms, computed from the full hrtime tuples,
+
+        against maxAge instead. A function is now never rejected before it has
+
+        waited maxAge, and at most ~1s (the check interval) after that.
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Pagan Gazzard
+  version: 1.3.25
+  title: ""
+  date: 2026-11-30T15:00:16.601Z
+- commits:
     - subject: Infer the result type of add() with Awaited
       hash: dd3b6b25dcdbde063ed9809b9efcf1c02e598d76
       body: |
