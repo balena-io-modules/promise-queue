@@ -1,4 +1,26 @@
 - commits:
+    - subject: Use `process.hrtime.bigint()` instead of the legacy `process.hrtime()`
+      hash: 75a4494c951a37c933c0233d5daa3862aa12383b
+      body: |
+        `process.hrtime()` is documented as legacy, and each queued function
+        kept its arrival time as a `[seconds, nanoseconds]` array, about 64 B of
+        heap per waiting function. A `process.hrtime.bigint()` reading is a
+        single 24 B BigInt, so each waiting function now holds 40 B less, and
+        reading the clock is also slightly cheaper on Node 26.
+
+        maxAge is converted to nanoseconds once in the constructor, so each
+        expiry check computes one cutoff and compares the arrival times against
+        it without allocating. The clock is now read once when a function
+        leaves the queue and once when it completes, shared between the
+        metrics, so queueTime and serviceTime add up exactly to latency.
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Pagan Gazzard
+  version: 1.3.26
+  title: ""
+  date: 2026-11-30T16:46:04.145Z
+- commits:
     - subject: Compare maxAge against full-precision elapsed time
       hash: 93150d38eb95928b5563fdf864de3ce813686d9b
       body: >
