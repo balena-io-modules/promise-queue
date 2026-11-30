@@ -5,10 +5,9 @@ export class PromiseQueueError extends TypedError {}
 export class MaxSizeExceededError extends PromiseQueueError {}
 export class TimeoutError extends PromiseQueueError {}
 
-const durationSince = (t0: ReturnType<typeof process.hrtime>): number => {
-	const diff = process.hrtime(t0);
-	return diff[0] * 1000 + diff[1] / 1e6;
-};
+/** Milliseconds between two `process.hrtime.bigint()` readings */
+const durationBetween = (t0: bigint, t1: bigint): number =>
+	Number(t1 - t0) / 1e6;
 
 export interface PromiseQueueOptions {
 	/** Max functions running at once, a non-negative integer or `Infinity`; 0 = unlimited. Default 1 */
@@ -60,13 +59,15 @@ export class PromiseQueue {
 	private next: 'pop' | 'shift';
 	private queue: Array<
 		((err?: Error) => Promise<void>) & {
-			arrivalTime: ReturnType<typeof process.hrtime>;
+			/** `process.hrtime.bigint()` when the function was added */
+			arrivalTime: bigint;
 		}
 	> = [];
 	private inFlight = 0;
 	private concurrency: number;
 	private maxSize: number;
-	private maxAge = 0;
+	/** In nanoseconds, so that expiry needs no conversion; unset disables it */
+	private maxAge?: bigint;
 	private expiryTimer?: ReturnType<typeof setInterval>;
 	private order: 'fifo' | 'lifo';
 	public readonly metrics = new EventEmitter<PromiseQueueMetricsEvents>();
@@ -104,7 +105,7 @@ export class PromiseQueue {
 		this.next = order === 'lifo' ? 'pop' : 'shift';
 
 		if (maxAge > 0 && maxAge < Infinity) {
-			this.maxAge = maxAge;
+			this.maxAge = BigInt(maxAge) * BigInt(1e6);
 		}
 	}
 	/**
@@ -112,7 +113,7 @@ export class PromiseQueue {
 	 * queue keeps neither the process alive nor itself from being collected
 	 */
 	private startExpiryTimer() {
-		if (this.maxAge === 0 || this.expiryTimer != null) {
+		if (this.maxAge == null || this.expiryTimer != null) {
 			return;
 		}
 		this.expiryTimer = setInterval(() => {
@@ -126,18 +127,17 @@ export class PromiseQueue {
 		}
 	}
 	private expireTimedOut() {
-		if (this.queue.length === 0) {
+		const { maxAge } = this;
+		if (this.queue.length === 0 || maxAge == null) {
 			this.stopExpiryTimer();
 			return;
 		}
-		const now = process.hrtime();
-
+		// Functions that arrived after this have waited less than `maxAge`.
 		// Expiry is checked once per second, so a function is never rejected
 		// before it has waited `maxAge` ms, and at most ~1s after that.
+		const cutoff = process.hrtime.bigint() - maxAge;
 		let firstValid = this.queue.findIndex(
-			({ arrivalTime }) =>
-				(now[0] - arrivalTime[0]) * 1000 + (now[1] - arrivalTime[1]) / 1e6 <
-				this.maxAge,
+			({ arrivalTime }) => arrivalTime > cutoff,
 		);
 
 		if (firstValid === 0) {
@@ -188,7 +188,7 @@ export class PromiseQueue {
 	public add<T>(fn: () => T | PromiseLike<T>): Promise<Awaited<T>> {
 		return new Promise<Awaited<T>>((resolve, reject) => {
 			this.metrics.emit('arrival');
-			const arrivalTime = process.hrtime();
+			const arrivalTime = process.hrtime.bigint();
 
 			if (this.queue.length >= this.maxSize) {
 				const err = new MaxSizeExceededError();
@@ -209,15 +209,20 @@ export class PromiseQueue {
 				// Only set once `fn` starts running: a function that never runs (timed
 				// out or evicted) only reports the time it spent waiting, without
 				// serviceTime, latency or completion
-				let serviceStartTime: ReturnType<typeof process.hrtime> | undefined;
+				let serviceStartTime: bigint | undefined;
 				try {
-					this.metrics.emit('queueTime', durationSince(arrivalTime));
+					// Shared by queueTime and serviceTime, so that they add up to latency
+					const dequeueTime = process.hrtime.bigint();
+					this.metrics.emit(
+						'queueTime',
+						durationBetween(arrivalTime, dequeueTime),
+					);
 					if (e) {
 						reject(e);
 						return;
 					}
 					this.metrics.emit('dequeue');
-					serviceStartTime = process.hrtime();
+					serviceStartTime = dequeueTime;
 					const result = await fn();
 					resolve(result);
 				} catch (err) {
@@ -225,8 +230,15 @@ export class PromiseQueue {
 					reject(err as Error);
 				} finally {
 					if (serviceStartTime != null) {
-						this.metrics.emit('serviceTime', durationSince(serviceStartTime));
-						this.metrics.emit('latency', durationSince(arrivalTime));
+						const completionTime = process.hrtime.bigint();
+						this.metrics.emit(
+							'serviceTime',
+							durationBetween(serviceStartTime, completionTime),
+						);
+						this.metrics.emit(
+							'latency',
+							durationBetween(arrivalTime, completionTime),
+						);
 						this.metrics.emit('completion');
 					}
 				}
