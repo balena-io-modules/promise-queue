@@ -1,3 +1,4 @@
+import { setTimeout } from 'node:timers/promises';
 import { describe, it } from 'node:test';
 import { expect } from 'chai';
 import {
@@ -206,6 +207,34 @@ describe('PromiseQueue', () => {
 			for (const [event, values] of Object.entries(durations)) {
 				expect(values, event).to.have.length(1);
 				expect(values[0], event).to.be.a('number').that.is.at.least(0);
+			}
+		});
+
+		it('emits durations that match the time spent waiting and running', async () => {
+			const q = new PromiseQueue();
+			const durations = {
+				queueTime: [] as number[],
+				serviceTime: [] as number[],
+				latency: [] as number[],
+			};
+			for (const event of ['queueTime', 'serviceTime', 'latency'] as const) {
+				q.metrics.on(event, (duration: number) =>
+					durations[event].push(duration),
+				);
+			}
+			await Promise.all([
+				q.add(() => setTimeout(100)),
+				q.add(() => setTimeout(50)),
+			]);
+			await flush();
+			const { queueTime, serviceTime, latency } = durations;
+			// The second function waits for the first one's ~100ms, then runs ~50ms.
+			// The upper bounds catch a wrong unit (ns or s instead of ms)
+			expect(queueTime[1]).to.be.within(90, 1000);
+			expect(serviceTime[1]).to.be.within(45, 1000);
+			for (let i = 0; i < 2; i++) {
+				// Up to the rounding of each ns -> ms conversion
+				expect(latency[i]).to.be.closeTo(queueTime[i] + serviceTime[i], 1e-9);
 			}
 		});
 
