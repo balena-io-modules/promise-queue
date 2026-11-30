@@ -1,4 +1,31 @@
 - commits:
+    - subject: Remove keyed queues once they are idle
+      hash: 1090aedcaa2de7701d1ca0b25ddb48e5bdfe655c
+      body: |
+        createKeyedPromiseQueue never removed a queue once it had created it, so
+        memory grew with every distinct key (eg balena-delta keys by delta pair,
+        which is unbounded).
+
+        Track the number of outstanding calls per key and delete the entry when
+        it reaches 0. This is safe because `pending` counts every call made on
+        the queue, and a call only settles after its function has finished or
+        will never run (timed out / evicted). At 0 nothing for that key is
+        running or waiting, so a fresh queue created for a later call cannot
+        break the per-key concurrency. The queue's own `inFlight` count can't be
+        used for this, as it is only decremented in a later microtask than the
+        one where the caller's promise settles.
+
+        The keyed function is now async, so invalid options (e.g. a negative
+        maxSize), which only surface when a key's queue is created, reject the
+        call instead of throwing synchronously.
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Pagan Gazzard
+  version: 1.3.22
+  title: ""
+  date: 2026-11-30T12:54:00.659Z
+- commits:
     - subject: Emit queueLength when a function is dequeued
       hash: b0ef81e553347edcabcd39274eb2cfc91e6493b6
       body: >
