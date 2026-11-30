@@ -1,4 +1,28 @@
 - commits:
+    - subject: Infer the result type of add() with Awaited
+      hash: dd3b6b25dcdbde063ed9809b9efcf1c02e598d76
+      body: |
+        `add<T>(fn: () => T | PromiseLike<T>): Promise<T>` infers `T` from the
+        `PromiseLike` branch, so a function with a mixed return type failed to
+        compile (`q.add(() => (cond ? Promise.resolve('s') : 1))` gave TS2322),
+        and a nested thenable was typed `Promise<PromiseLike<number>>` although
+        `await` unwraps it to `number` at runtime.
+
+        Add overloads returning `Promise<Awaited<T>>`, so that inference goes
+        through `Awaited<T>`. The `() => T | PromiseLike<T>` overload comes
+        first, so explicit type arguments and contextual types that compiled
+        before keep compiling, including async functions returning object or
+        literal types (`q.add<Res>(async () => ({ status: 'ok' }))`). The
+        function returned by `createKeyedPromiseQueue` gets the same overloads
+        via a new exported `KeyedPromiseQueueAdd` call-signature interface.
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Pagan Gazzard
+  version: 1.3.24
+  title: ""
+  date: 2026-11-30T13:14:24.274Z
+- commits:
     - subject: Export PromiseQueueOptions and type the constructor options explicitly
       hash: ef73bbfe4a7aa1bbd9f5def732612a71ea6473ce
       body: |
