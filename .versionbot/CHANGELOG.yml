@@ -1,4 +1,39 @@
 - commits:
+    - subject: Emit queueLength when a function is dequeued
+      hash: b0ef81e553347edcabcd39274eb2cfc91e6493b6
+      body: >
+        queueLength was emitted on enqueue, LIFO eviction and timeout, but not
+
+        when run() took a function off the queue to start it. Consumers that
+
+        record it as a gauge (e.g. open-balena-api's Prometheus gauge, which
+        uses
+
+        the most recently reported length) therefore kept the last enqueue value
+
+        after a burst drained: 4 functions through a concurrency-1 queue left
+        the
+
+        last emitted value at 3 while the real length was 0.
+
+
+        Emit queueLength with the new length once run() has started the
+
+        functions it dequeued, and document in the README and the
+
+        `PromiseQueueMetricsEvents` JSDoc that it is emitted whenever the
+
+        length changes. Emitting after starting them means a throwing listener
+
+        can't leave a dequeued function unrun with its concurrency slot taken.
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Pagan Gazzard
+  version: 1.3.21
+  title: ""
+  date: 2026-11-30T12:50:46.644Z
+- commits:
     - subject: Update dependency @types/node to v22.20.7
       hash: 329335eb5b0360b33a40d318942457b8af939246
       body: |
