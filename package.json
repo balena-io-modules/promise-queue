@@ -1,6 +1,6 @@
 {
   "name": "@balena/promise-queue",
-  "version": "1.3.29",
+  "version": "1.3.30",
   "description": "Queue sync or async functions with max concurrency, max size, max age, and fifo/lifo ordering",
   "author": "Pagan Gazzard <page@balena.io>",
   "main": "out/index.js",
@@ -46,6 +46,6 @@
     ]
   },
   "versionist": {
-    "publishedAt": "2026-12-13T12:13:54.576Z"
+    "publishedAt": "2026-12-26T01:18:35.243Z"
   }
 }
